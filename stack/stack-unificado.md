@@ -210,7 +210,8 @@ confianza; es un probe local contra el propio proceso, dentro del contenedor.
 | `odysseus` → `chromadb` | **started** | tentador subirlo a `healthy` ahora que chromadb tiene healthcheck, y sería un **`depends_on` de más**: `src/rag_singleton.py` es lazy **con reintento** → la carrera **se cura sola**. `healthy` cambiaría un degradado temporal por un SPOF (chroma enfermo ⇒ ni correo ni tareas ni galería) |
 | `odysseus` → `ollama` | **started** *(bajado de `healthy`)* | Odysseus consulta Ollama **perezosamente, por request**; no hay one-shot de arranque que perder. Sus propios logs muestran el degradado limpio (`Failed to probe …: Connection refused` y sigue arrancando). `healthy` habría hecho del motor de inferencia un SPOF de **toda** la app |
 | `axon` → `odysseus` | **healthy** *(subido de `started`)* | el impedimento de antes ("odysseus no tiene healthcheck") **ya no existe**. axon es la **puerta**: todo lo que no es `/api/chat_stream` se proxea. Arrancar antes ⇒ el primer page-load da **502**. Cuesta ~4 s medidos, una vez |
-| `axon` → `ollama` | **healthy** | `docker/axon.yml` **pinea** `--model qwen3.8:27b`, y con `--model` explícito `buildSession` pone `hasLocal = true` **sin preguntarle a Ollama** → sin el gate, axon arranca anunciando un cerebro que quizá no está, y el fallo aparece en el primer chat del usuario, no en el `up` |
+| `axon` → `ollama` | **healthy** | axon usa los modelos chicos de Ollama (decidir, resumir, vectorizar), y con un cerebro de Ollama en `AXON_BRAIN_MODEL`, con `--model` explícito `buildSession` pone `hasLocal = true` **sin preguntarle a Ollama** → sin el gate, axon arranca anunciando un cerebro que quizá no está, y el fallo aparece en el primer chat del usuario, no en el `up` |
+| `axon` → `qwen4` | **ninguna** | Qwen4 (`docker/qwen4.yml`) tarda minutos en cargar en frío y sin él axon sirve en frontera; un turno local dice que su servidor no responde |
 | `tts`, `ntfy` | **ninguna** | son opcionales de verdad. Un `depends_on` aquí convertiría "no hay read-aloud" en "el stack no levanta". Su healthcheck existe para que `docker compose ps` diga la verdad, no para bloquear a nadie |
 
 **Dónde vive la arista `axon → ollama`, y por qué importa.** En su propio archivo,
@@ -236,6 +237,7 @@ promedio", es *"¿cuánto puede tardar un arranque lento pero NORMAL?"*.
 | `tts` | **90 s** *(sin cambio)* | el **primer** boot descarga ~330 MB de pesos desde HuggingFace. Después el volumen `tts_models` los tiene y es lectura local. El contenedor vivo está `healthy` con esta misma cifra |
 | `axon` | **45 s** *(de 20)* | antes de `server.listen`, `buildSession` consulta capacidades por HTTP contra Ollama, abre la SQLite de Odysseus y lee cert+key. 20 s dejaba poco aire para eso más un arranque frío de Node. **No medido** |
 | `ollama` | **40 s** *(de 20)* | el nativo contesta `/api/tags` en **5 ms**, pero es un daemon caliente. El contenedor paga init del runtime CUDA sobre **dos** GPUs (`count: all`) y el primer recorrido de manifests de un store de 34 GB. **No medido en contenedor** |
+| `qwen4` | **180 s** | en frío lee 36 GB del disco; `/health` da 503 hasta tener el modelo listo |
 | `chromadb` | **30 s** | **no medido** (no se reinició nada). Chroma arranca en segundos; 30 s es margen honesto para un cold start con el sqlite poblado |
 | `ntfy` | **10 s** | binario Go que sirve casi de inmediato, y no gatea a nadie |
 | `searxng` | **10 s** *(sin cambio)* | ya estaba tuneado para su fallo de boot (`retries: 20` a 5 s = 100 s de gracia). No se toca |

@@ -16,7 +16,8 @@
 # ─────────────────────────────────────────────────────────────────────────────────────────────────────
 # POR QUÉ ES `service_healthy` Y NO `service_started` — el precio, dicho en voz alta
 # ─────────────────────────────────────────────────────────────────────────────────────────────────────
-# docker/axon.yml pinea el cerebro con `--model ${AXON_BRAIN_MODEL:-qwen3.8:27b}`, y axon con `--model`
+# axon usa los modelos chicos de Ollama para decidir, resumir y vectorizar; si AXON_BRAIN_MODEL nombra uno
+# de Ollama, además es su cerebro, y axon con `--model`
 # EXPLÍCITO no consulta capacidades para elegir: en `buildSession` (src/cli.ts), si `opts.model` viene
 # dado, `hasLocal = true` sin preguntarle nada a Ollama. Consecuencia: sin este gate axon arranca
 # anunciando un cerebro que quizá no está — y el fallo no aparece en el arranque, aparece en el primer

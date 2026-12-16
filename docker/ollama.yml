@@ -15,7 +15,7 @@
 # LOS PESOS NO SE RE-DESCARGAN: se MONTAN EN SU SITIO (34 GB, verificado)
 # ─────────────────────────────────────────────────────────────────────────────────────────────────────
 # El store nativo vive en /var/lib/ollama-models (f2fs, en el SSD; `blobs/` + `manifests/`) y trae
-# qwen3.8:27b, qwen3:14b, qwen2.5vl:7b y qwen3:4b. Ese layout `blobs/`+`manifests/` es EXACTAMENTE el que
+# los modelos ya bajados. Ese layout `blobs/`+`manifests/` es EXACTAMENTE el que
 # la imagen oficial espera bajo OLLAMA_MODELS — es el mismo binario `ollama serve`, solo que empaquetado.
 # Por eso el bind-mount de abajo apunta al MISMO directorio y se fija OLLAMA_MODELS a la ruta montada:
 # cero copia, cero migración, cero re-descarga. Un `docker compose down` no toca nada de eso (es un bind
@@ -80,7 +80,7 @@ services:
       # `ollama list` a secas (lo que había) sale con 0 aunque la lista esté VACÍA — y una lista vacía es
       # el modo de fallo REAL de este servicio: si `OLLAMA_MODELS` no toma, la imagen mira
       # /root/.ollama/models, encuentra 0 modelos y sirve felizmente… nada. Un stack roto que parece sano.
-      # Peor todavía por lo que hay aguas abajo: docker/axon.yml pinea el cerebro con `--model qwen3.8:27b`,
+      # Peor todavía por lo que hay aguas abajo: docker/axon.yml pinea el cerebro con `--model`,
       # y axon con `--model` explícito NO consulta capacidades para elegir (src/cli.ts buildSession: si
       # `opts.model` viene dado, `hasLocal = true` sin preguntarle a Ollama). O sea: axon arrancaría
       # anunciando un cerebro que no existe. El healthcheck es lo único que atrapa eso.

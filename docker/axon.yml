@@ -85,9 +85,8 @@ services:
     # que no depende del sufijo de réplica ni del nombre del proyecto.)
     # Odysseus publica su puerto SOLO en 127.0.0.1 del host → host.docker.internal NO lo alcanza: la red
     # interna es la única vía, y estar en el mismo proyecto es lo que la da gratis.
-    # --model fija un cerebro DENSO (qwen3.8:27b) en vez del auto-select, que rankea por params CRUDOS y
-    # aterriza en el MoE qwen3:30b (~3B activos, el peor en adherencia de formato/tool-calling) —
-    # dictamen auditoría-loop-agentico A3. Pinearlo aquí lo hace durable a un recreate del contenedor.
+    # --model fija el cerebro local: el qwen4 de docker/qwen4.yml, que axon alcanza por AXON_PROVEEDORES.
+    # Pinearlo aquí lo hace durable a un recreate del contenedor.
     command:
       - ./bin/axon
       - serve
@@ -100,7 +99,7 @@ services:
       - --dir
       - /workspace
       - --model
-      - ${AXON_BRAIN_MODEL:-qwen3.8:27b}
+      - ${AXON_BRAIN_MODEL:-qwen4}
       - --tls-cert
       - /certs/fullchain.crt
       - --tls-key
@@ -124,6 +123,9 @@ services:
       #   AXON_OLLAMA_URL=http://host.docker.internal:11434
       # por el .env — el extra_hosts de abajo ya deja esa vía abierta.
       - AXON_OLLAMA_URL=${AXON_OLLAMA_URL:-http://ollama:11434}
+      # Servidores de modelos propios (docker/axon-proveedores.json). Archivo aparte del ~/.axon/proveedores.json del
+      # host porque desde aquí se llega por el nombre del servicio y desde el host por loopback.
+      - AXON_PROVEEDORES=/config/axon-proveedores.json
       # Reranqueo de la memoria por el cross-encoder en CPU del servicio de arriba. Vacío ⇒ axon degrada
       # al reranqueo generativo (qwen3:4b) SIN avisar: por eso la URL se declara aquí y no se deja al .env.
       - AXON_MEM_RERANK_URL=${AXON_MEM_RERANK_URL:-http://reranker:8080}
@@ -179,6 +181,7 @@ services:
       # `data/` de Odysseus (donde vive app.db). MISMA variable que usa el servicio odysseus para su
       # propio bind → una sola definición de la ruta, imposible que se desincronicen.
       - ${APP_DATA_DIR:-./data}:/odysseus-data
+      - ./docker/axon-proveedores.json:/config/axon-proveedores.json:ro
       # Cert wildcard *.pisa.mx del host, solo lectura. Mismas rutas que ya usa el despliegue vivo.
       - ${AXON_TLS_CERT:-${HOME}/.ssl/pisa.mx.fullchain.crt}:/certs/fullchain.crt:ro
       - ${AXON_TLS_KEY:-${HOME}/.ssl/pisa.mx.key}:/certs/privkey.key:ro
