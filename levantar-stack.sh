@@ -2,15 +2,16 @@
 # levantar-stack.sh — LA herramienta para levantar/actualizar el stack COMPLETO (#26g).
 #
 # Un solo proyecto de compose (`odysseus`) con TODO adentro: odysseus · searxng · chromadb · ntfy · tts ·
-# ollama · axon (main car). Levantan y se actualizan JUNTOS — esa es la razón de que este script exista.
+# ollama · qwen4 · axon (main car). Levantan y se actualizan JUNTOS — esa es la razón de que este script exista.
 #
 #   ./levantar-stack.sh                # publica la imagen de axon desde origin/develop + up del stack
 #   ./levantar-stack.sh --config       # NO levanta nada: imprime el compose RESUELTO (validación)
 #   ./levantar-stack.sh --sin-axon     # el stack sin el main car (debug de Odysseus a pelo, :7000)
 #   ./levantar-stack.sh --sin-ollama   # deja el Ollama NATIVO del host (no levanta el del stack)
+#   ./levantar-stack.sh --sin-qwen4    # sin el modelo local grande (una sola tarjeta, o GPU para otra cosa)
 #   ./levantar-stack.sh --sin-publicar # NO publica la imagen: consume el AXON_IMAGE_TAG que ya le den
 #
-# POR QUÉ ES UN SCRIPT Y NO UN `docker compose up` a mano: el `-f` correcto son CUATRO archivos, y la
+# POR QUÉ ES UN SCRIPT Y NO UN `docker compose up` a mano: el `-f` correcto son varios archivos, y la
 # imagen de axon tiene que construirse DESDE `origin/develop` (no desde el árbol de trabajo) para que lo
 # desplegado sea lo INTEGRADO. Un comando a mano se equivoca en cualquiera de las dos cosas — y ya pasó:
 # 12 PRs mergeadas corriendo en ninguna parte (2026-09-07).
@@ -90,12 +91,13 @@ actualizar_arbol() {
 actualizar_arbol
 
 AXON_REPO="${AXON_REPO:-$HOME/code/axon}"
-CON_AXON=1; CON_OLLAMA=1; SOLO_CONFIG=0; PUBLICAR=1
+CON_AXON=1; CON_OLLAMA=1; CON_QWEN4=1; SOLO_CONFIG=0; PUBLICAR=1
 for a in "$@"; do
   case "$a" in
     --config)        SOLO_CONFIG=1 ;;
     --sin-axon)      CON_AXON=0 ;;
     --sin-ollama)    CON_OLLAMA=0 ;;
+    --sin-qwen4)     CON_QWEN4=0 ;;
     --sin-publicar)  PUBLICAR=0 ;;
     *) echo "✗ opción desconocida: $a" >&2; exit 2 ;;
   esac
@@ -123,6 +125,7 @@ if [ -z "${AXON_GPUS:-}" ] && command -v nvidia-smi >/dev/null 2>&1; then
   fi
 fi
 [ "$CON_OLLAMA" = 1 ] && FILES+=(-f docker/ollama.yml)
+[ "$CON_QWEN4"  = 1 ] && FILES+=(-f docker/qwen4.yml)
 [ "$CON_AXON"   = 1 ] && FILES+=(-f docker/axon.yml)
 # La arista `axon depends_on ollama (healthy)` solo tiene sentido si los DOS están en el -f. Vive en su
 # propio archivo justamente por esto: metida en cualquiera de los dos overlays, la otra combinación deja

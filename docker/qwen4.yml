@@ -1,0 +1,100 @@
+# docker/qwen4.yml — Qwen4-35B-A3B, el modelo local por default de axon, servido por llama.cpp (API OpenAI en /v1).
+#
+# Usa el `llama-server` que trae la imagen de Ollama y los pesos que Ollama ya bajó (`ollama pull qwen4:35b-a3b-q4_K_M`):
+# los blobs de abajo son el modelo y su proyector de visión. Va aparte de Ollama porque necesita parámetros que Ollama no
+# expone (reparto entre tarjetas, caché q8_0, la tabla n-gram en RAM) y porque se queda cargado siempre.
+#
+# Quién lo usa: axon del stack por `http://qwen4:8080/v1` (docker/axon-proveedores.json) y lo del host por
+# `http://127.0.0.1:8099/v1` (~/.axon/proveedores.json). El puerto solo se publica en loopback: no pide llave.
+#
+# Memoria: con 64K de ventana quedan libres ~1 GB de la primera tarjeta y ~2 GB de la segunda, con los residentes chicos y el
+# de vectores de Ollama cargados. Ese margen hace falta: el servidor pide memoria al leer y se cae si no la hay. Cambiar
+# QWEN4_CTX o QWEN4_REPARTO exige medirlo otra vez, leyendo y con imágenes. Con una sola tarjeta no cabe:
+# `./levantar-stack.sh --sin-qwen4`.
+services:
+  qwen4:
+    image: ${QWEN4_IMAGE:-ollama/ollama:latest}
+    hostname: qwen4
+    entrypoint: ["/usr/lib/ollama/llama-server"]
+    command:
+      - -m
+      - ${QWEN4_MODELO:-/models/blobs/sha256-daea797ee6a0390bb39e5326cc8655400d2adaff038a9ef663991723546af1f5}
+      - --mmproj
+      - ${QWEN4_PROYECTOR:-/models/blobs/sha256-fa3362663e3f003bf4b5af85b263beab3f9ca2deb1375b4237445cba3e159b2e}
+      # El proyector corre en CPU (~2 s más por imagen): en tarjeta no deja margen.
+      - --no-mmproj-offload
+      - --alias
+      - qwen4
+      - --host
+      - "0.0.0.0"
+      - --port
+      - "8080"
+      - -c
+      - "${QWEN4_CTX:-65536}"
+      - -np
+      - "1"
+      - -ngl
+      - "99"
+      - -fa
+      - "on"
+      - -ctk
+      - q8_0
+      - -ctv
+      - q8_0
+      - -sm
+      - layer
+      - -ts
+      - "${QWEN4_REPARTO:-15,10}"
+      # La tabla n-gram no cabe en las tarjetas: se queda en RAM.
+      - -ot
+      - per_layer_token_embd=CPU
+      - --lazy-mode
+      - "on"
+      - -b
+      - "2048"
+      - -ub
+      - "1024"
+      - --cache-ram
+      - "8192"
+      - --jinja
+      - --reasoning
+      - "on"
+      - --chat-template-kwargs
+      - '{"reasoning_effort":"low"}'
+      # Receta de la ficha del modelo, para quien no mande la suya.
+      - --temp
+      - "1.0"
+      - --top-p
+      - "0.95"
+      - --top-k
+      - "20"
+      - --min-p
+      - "0.0"
+    environment:
+      - LD_LIBRARY_PATH=/usr/lib/ollama:/usr/lib/ollama/cuda_v13
+      - GGML_BACKEND_PATH=/usr/lib/ollama/cuda_v13/libggml-cuda.so
+    volumes:
+      - ${OLLAMA_MODELS_DIR:-/var/lib/ollama-models}:/models:ro
+      # Núcleos CUDA compilados en el primer arranque (~80 s); sin esto se recompilan en cada recreación.
+      - qwen4-cuda:/root/.nv
+    ports:
+      - "127.0.0.1:${QWEN4_PORT:-8099}:8080"
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: cdi
+              device_ids: ["nvidia.com/gpu=${AXON_GPUS:-all}"]
+              capabilities: [gpu]
+    healthcheck:
+      # /health da 503 mientras carga y 200 con el modelo listo. La imagen no trae curl: bash abre el socket.
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/8080 && printf 'GET /health HTTP/1.0\\r\\n\\r\\n' >&3 && head -1 <&3 | grep -q 200"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      # El primer arranque compila los núcleos CUDA y, en frío, lee 36 GB del disco.
+      start_period: 180s
+    restart: unless-stopped
+
+volumes:
+  qwen4-cuda:
