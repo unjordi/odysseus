@@ -126,6 +126,9 @@ services:
       # Servidores de modelos propios (docker/axon-proveedores.json). Archivo aparte del ~/.axon/proveedores.json del
       # host porque desde aquí se llega por el nombre del servicio y desde el host por loopback.
       - AXON_PROVEEDORES=/config/axon-proveedores.json
+      # Este axon está instalado con spine (servicio axon-spine de abajo): los modelos locales van por él y, si no
+      # responde, axon lo dice en lugar de cargarlos por su cuenta. Sin esta línea axon trabaja suelto.
+      - AXON_SPINE_CLIENTE=1
       # Reranqueo de la memoria por el cross-encoder en CPU del servicio de arriba. Vacío ⇒ axon degrada
       # al reranqueo generativo (qwen3:4b) SIN avisar: por eso la URL se declara aquí y no se deja al .env.
       - AXON_MEM_RERANK_URL=${AXON_MEM_RERANK_URL:-http://reranker:8080}
