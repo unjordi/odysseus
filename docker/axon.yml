@@ -328,8 +328,10 @@ services:
       - AXON_VLLM_HOST=${AXON_VLLM_HOST:-host.docker.internal}
     volumes:
       - ${AXON_TERM_SOCKET_DIR:-${XDG_RUNTIME_DIR:-/run/user/1000}/axon}:/run/axon-term
-      - ${AXON_STATE_DIR:-${HOME}/.axon}:/home/node/.axon
-      - ${AXON_CACHE_DIR:-${HOME}/.cache/axon}:/home/node/.cache/axon
+      # El estado de axon (runs, hilo, config) spine solo lo lee; escribe únicamente en su carpeta. Es el espejo del `:ro`
+      # con que axon monta la de spine.
+      - ${AXON_STATE_DIR:-${HOME}/.axon}:/home/node/.axon:ro
+      - ${AXON_STATE_DIR:-${HOME}/.axon}/spine:/home/node/.axon/spine
     working_dir: /app
     user: "${PUID:-1000}:${PGID:-1000}"
     extra_hosts:
