@@ -345,7 +345,7 @@ services:
               device_ids: ["nvidia.com/gpu=${AXON_GPUS:-all}"]
               capabilities: [gpu]
     healthcheck:
-      test: ["CMD", "node", "-e", "require('http').get({socketPath:'/run/axon-term/spine.sock',path:'/v1/estado',headers:{'axon-contrato':'1'}},r=>process.exit(r.statusCode===200?0:1)).on('error',()=>process.exit(1))"]
+      test: ["CMD", "node", "-e", "require('http').get({socketPath:'/run/axon-term/spine.sock',path:'/v1/vivo',headers:{'axon-contrato':'1'}},r=>process.exit(r.statusCode===200?0:1)).on('error',()=>process.exit(1))"]
       interval: 30s
       timeout: 10s
       retries: 3
