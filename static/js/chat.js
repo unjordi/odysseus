@@ -3962,6 +3962,24 @@ import { loadPanel } from './panels.js';
                 const _pu = (json.data && json.data.plan) ? json.data.plan : '';
                 if (_pu) _setStoredPlan(_pu);
 
+              } else if (json.type === 'agent_step' && (json.step === 'violation' || json.step === 'tareas')) {
+                // Pasos de axon que se leen, no rondas nuevas: una acción rechazada queda como nota y el plan de
+                // tareas como una sola caja que se reemplaza en cada cambio. Van al contenedor del chat porque el
+                // cuerpo del mensaje se vuelve a pintar al cerrar el stream.
+                const _chatBox = document.getElementById('chat-history');
+                if (_isBg || !_chatBox) continue;
+                const note = document.createElement('div');
+                if (json.step === 'tareas') {
+                  _chatBox.querySelector('.axon-tareas')?.remove();
+                  note.className = 'axon-tareas';
+                  const pre = document.createElement('pre');
+                  pre.textContent = String(json.detail || '');
+                  note.appendChild(pre);
+                } else {
+                  note.className = 'stopped-indicator axon-violation';
+                  note.textContent = '⛔ ' + String(json.detail || '');
+                }
+                _chatBox.appendChild(note);
               } else if (json.type === 'agent_step') {
                 _closeOpenThinkingMarkup(_isBg);
                 if (_isBg) continue;

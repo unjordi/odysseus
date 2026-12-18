@@ -4263,6 +4263,14 @@ body.bg-pattern-sparkles {
       font-size:0.85em;
       font-style:italic;
     }
+    .axon-tareas pre {
+      margin:8px 0;
+      padding:8px 10px;
+      font-size:0.85em;
+      white-space:pre-wrap;
+      border-left:3px solid var(--accent, #888);
+      opacity:0.9;
+    }
     .stopped-indicator {
       color:var(--red);
       margin-top:8px;
