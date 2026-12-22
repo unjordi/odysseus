@@ -1,11 +1,15 @@
 # docker/qwen4.yml — Qwen4-35B-A3B, el modelo local por default de axon, servido por llama.cpp (API OpenAI en /v1).
 #
-# Usa el `llama-server` que trae la imagen de Ollama y los pesos que Ollama ya bajó (`ollama pull qwen4:35b-a3b-q4_K_M`):
-# los blobs de abajo son el modelo y su proyector de visión. Va aparte de Ollama porque necesita parámetros que Ollama no
-# expone (reparto entre tarjetas, caché q8_0, la tabla n-gram en RAM) y porque se queda cargado siempre.
+# Usa la imagen oficial de llama.cpp con los pesos que Ollama ya bajó (`ollama pull qwen4:35b-a3b-q4_K_M`): los blobs de
+# abajo son el modelo y su proyector de visión. Va aparte de Ollama porque necesita parámetros que Ollama no expone (reparto
+# entre tarjetas, caché q8_0, la tabla n-gram en RAM).
 #
-# Quién lo usa: axon del stack por `http://qwen4:8080/v1` (docker/axon-proveedores.json) y lo del host por
-# `http://127.0.0.1:8099/v1` (~/.axon/proveedores.json). El puerto solo se publica en loopback: no pide llave.
+# Corre en modo de varios modelos (`--models-preset`) porque es el que sabe soltar la GPU: axon-spine lo descarga con
+# `POST /models/unload` cuando otro motor necesita las tarjetas (vLLM) y el servidor lo vuelve a cargar con la siguiente
+# petición. El `llama-server` de la imagen de Ollama no sirve para esto: está compilado sin subprocesos.
+#
+# Quién lo usa: axon-spine, por `http://qwen4:8080/v1` (docker/axon-proveedores.json). El axon que corre sin spine lo alcanza
+# por `http://127.0.0.1:8099/v1` (~/.axon/proveedores.json). El puerto solo se publica en loopback: no pide llave.
 #
 # Memoria: con 64K de ventana quedan libres ~1 GB de la primera tarjeta y ~2 GB de la segunda, con los residentes chicos y el
 # de vectores de Ollama cargados. Ese margen hace falta: el servidor pide memoria al leer y se cae si no la hay. Cambiar
@@ -13,69 +17,16 @@
 # `./levantar-stack.sh --sin-qwen4`.
 services:
   qwen4:
-    image: ${QWEN4_IMAGE:-ollama/ollama:latest}
+    image: ${QWEN4_IMAGE:-ghcr.io/ggml-org/llama.cpp:server-cuda13@sha256:bb863d9de7a67804746f148f89d834dc8b37de258ea6b8f0075ab601c84381a7}
     hostname: qwen4
-    entrypoint: ["/usr/lib/ollama/llama-server"]
-    command:
-      - -m
-      - ${QWEN4_MODELO:-/models/blobs/sha256-daea797ee6a0390bb39e5326cc8655400d2adaff038a9ef663991723546af1f5}
-      - --mmproj
-      - ${QWEN4_PROYECTOR:-/models/blobs/sha256-fa3362663e3f003bf4b5af85b263beab3f9ca2deb1375b4237445cba3e159b2e}
-      # El proyector corre en CPU (~2 s más por imagen): en tarjeta no deja margen.
-      - --no-mmproj-offload
-      - --alias
-      - qwen4
-      - --host
-      - "0.0.0.0"
-      - --port
-      - "8080"
-      - -c
-      - "${QWEN4_CTX:-65536}"
-      - -np
-      - "1"
-      - -ngl
-      - "99"
-      - -fa
-      - "on"
-      - -ctk
-      - q8_0
-      - -ctv
-      - q8_0
-      - -sm
-      - layer
-      - -ts
-      - "${QWEN4_REPARTO:-15,10}"
-      # La tabla n-gram no cabe en las tarjetas: se queda en RAM.
-      - -ot
-      - per_layer_token_embd=CPU
-      - --lazy-mode
-      - "on"
-      - -b
-      - "2048"
-      - -ub
-      - "1024"
-      - --cache-ram
-      - "8192"
-      - --jinja
-      - --reasoning
-      - "on"
-      - --chat-template-kwargs
-      - '{"reasoning_effort":"low"}'
-      # Receta de la ficha del modelo, para quien no mande la suya.
-      - --temp
-      - "1.0"
-      - --top-p
-      - "0.95"
-      - --top-k
-      - "20"
-      - --min-p
-      - "0.0"
-    environment:
-      - LD_LIBRARY_PATH=/usr/lib/ollama:/usr/lib/ollama/cuda_v13
-      - GGML_BACKEND_PATH=/usr/lib/ollama/cuda_v13/libggml-cuda.so
+    entrypoint: ["/app/llama-server"]
+    command: ["--host", "0.0.0.0", "--port", "8080", "--models-preset", "/modelos.ini", "--models-max", "1"]
+    configs:
+      - source: qwen4-modelos
+        target: /modelos.ini
     volumes:
       - ${OLLAMA_MODELS_DIR:-/var/lib/ollama-models}:/models:ro
-      # Núcleos CUDA compilados en el primer arranque (~80 s); sin esto se recompilan en cada recreación.
+      # Núcleos CUDA compilados en el primer arranque; sin esto se recompilan en cada recreación.
       - qwen4-cuda:/root/.nv
     ports:
       - "127.0.0.1:${QWEN4_PORT:-8099}:8080"
@@ -87,14 +38,48 @@ services:
               device_ids: ["nvidia.com/gpu=${AXON_GPUS:-all}"]
               capabilities: [gpu]
     healthcheck:
-      # /health da 503 mientras carga y 200 con el modelo listo. La imagen no trae curl: bash abre el socket.
-      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/8080 && printf 'GET /health HTTP/1.0\\r\\n\\r\\n' >&3 && head -1 <&3 | grep -q 200"]
+      # Dice que el servidor atiende, no que el modelo esté cargado: descargado también es un estado sano.
+      test: ["CMD", "curl", "-sf", "http://127.0.0.1:8080/health"]
       interval: 10s
       timeout: 5s
       retries: 6
-      # El primer arranque compila los núcleos CUDA y, en frío, lee 36 GB del disco.
-      start_period: 180s
+      start_period: 30s
     restart: unless-stopped
+
+configs:
+  # Una sección por modelo; las claves son las opciones largas de llama-server.
+  qwen4-modelos:
+    content: |
+      version = 1
+
+      [qwen4]
+      load-on-startup = true
+      model = ${QWEN4_MODELO:-/models/blobs/sha256-daea797ee6a0390bb39e5326cc8655400d2adaff038a9ef663991723546af1f5}
+      mmproj = ${QWEN4_PROYECTOR:-/models/blobs/sha256-fa3362663e3f003bf4b5af85b263beab3f9ca2deb1375b4237445cba3e159b2e}
+      ; El proyector corre en CPU (~2 s más por imagen): en tarjeta no deja margen.
+      mmproj-offload = false
+      ctx-size = ${QWEN4_CTX:-65536}
+      parallel = 1
+      n-gpu-layers = 99
+      flash-attn = on
+      cache-type-k = q8_0
+      cache-type-v = q8_0
+      split-mode = layer
+      tensor-split = ${QWEN4_REPARTO:-15,10}
+      ; La tabla n-gram no cabe en las tarjetas: se queda en RAM.
+      override-tensor = per_layer_token_embd=CPU
+      lazy-mode = on
+      batch-size = 2048
+      ubatch-size = 1024
+      cache-ram = 8192
+      jinja = true
+      reasoning = on
+      chat-template-kwargs = {"reasoning_effort":"low"}
+      ; Receta de la ficha del modelo, para quien no mande la suya.
+      temp = 1.0
+      top-p = 0.95
+      top-k = 20
+      min-p = 0.0
 
 volumes:
   qwen4-cuda:
