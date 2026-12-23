@@ -19,7 +19,6 @@ x-modelos: &modelos |
   version = 1
 
   [qwen4]
-  load-on-startup = true
   model = ${QWEN4_MODELO:-/models/blobs/sha256-daea797ee6a0390bb39e5326cc8655400d2adaff038a9ef663991723546af1f5}
   mmproj = ${QWEN4_PROYECTOR:-/models/blobs/sha256-fa3362663e3f003bf4b5af85b263beab3f9ca2deb1375b4237445cba3e159b2e}
   ; El proyector corre en CPU (~2 s más por imagen): en tarjeta no deja margen.
