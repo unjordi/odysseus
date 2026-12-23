@@ -11,14 +11,44 @@
 # Quién lo usa: axon-spine, por `http://qwen4:8080/v1` (docker/axon-proveedores.json). El axon que corre sin spine lo alcanza
 # por `http://127.0.0.1:8099/v1` (~/.axon/proveedores.json). El puerto solo se publica en loopback: no pide llave.
 #
-# Memoria: con 64K de ventana quedan libres ~1 GB de la primera tarjeta y ~2 GB de la segunda, con los residentes chicos y el
-# de vectores de Ollama cargados. Ese margen hace falta: el servidor pide memoria al leer y se cae si no la hay. Cambiar
-# QWEN4_CTX o QWEN4_REPARTO exige medirlo otra vez, leyendo y con imágenes. Con una sola tarjeta no cabe:
-# `./levantar-stack.sh --sin-qwen4`.
+# Memoria: nada fijo. Al cargar, el servidor mide lo libre en cada tarjeta y ajusta solo el reparto y la ventana (`--fit`, prendido
+# por default): entran los pesos y el resto es contexto, hasta el máximo del modelo. axon-spine lee la que resultó. Escribir aquí
+# `ctx-size`, `n-gpu-layers` o `tensor-split` lo apaga.
+# Una sección por modelo; las claves son las opciones largas de llama-server.
+x-modelos: &modelos |
+  version = 1
+
+  [qwen4]
+  load-on-startup = true
+  model = ${QWEN4_MODELO:-/models/blobs/sha256-daea797ee6a0390bb39e5326cc8655400d2adaff038a9ef663991723546af1f5}
+  mmproj = ${QWEN4_PROYECTOR:-/models/blobs/sha256-fa3362663e3f003bf4b5af85b263beab3f9ca2deb1375b4237445cba3e159b2e}
+  ; El proyector corre en CPU (~2 s más por imagen): en tarjeta no deja margen.
+  mmproj-offload = false
+  parallel = 1
+  flash-attn = on
+  cache-type-k = q8_0
+  cache-type-v = q8_0
+  split-mode = layer
+  lazy-mode = on
+  batch-size = 2048
+  ubatch-size = 1024
+  cache-ram = 8192
+  jinja = true
+  reasoning = on
+  chat-template-kwargs = {"reasoning_effort":"low"}
+  ; Receta de la ficha del modelo, para quien no mande la suya.
+  temp = 1.0
+  top-p = 0.95
+  top-k = 20
+  min-p = 0.0
+
 services:
   qwen4:
     image: ${QWEN4_IMAGE:-ghcr.io/ggml-org/llama.cpp:server-cuda13@sha256:bb863d9de7a67804746f148f89d834dc8b37de258ea6b8f0075ab601c84381a7}
     hostname: qwen4
+    # Compose no recrea el contenedor si solo cambia un `configs`; con el texto en una etiqueta, sí.
+    labels:
+      axon.modelos: *modelos
     entrypoint: ["/app/llama-server"]
     command: ["--host", "0.0.0.0", "--port", "8080", "--models-preset", "/modelos.ini", "--models-max", "1"]
     configs:
@@ -47,39 +77,8 @@ services:
     restart: unless-stopped
 
 configs:
-  # Una sección por modelo; las claves son las opciones largas de llama-server.
   qwen4-modelos:
-    content: |
-      version = 1
-
-      [qwen4]
-      load-on-startup = true
-      model = ${QWEN4_MODELO:-/models/blobs/sha256-daea797ee6a0390bb39e5326cc8655400d2adaff038a9ef663991723546af1f5}
-      mmproj = ${QWEN4_PROYECTOR:-/models/blobs/sha256-fa3362663e3f003bf4b5af85b263beab3f9ca2deb1375b4237445cba3e159b2e}
-      ; El proyector corre en CPU (~2 s más por imagen): en tarjeta no deja margen.
-      mmproj-offload = false
-      ctx-size = ${QWEN4_CTX:-65536}
-      parallel = 1
-      n-gpu-layers = 99
-      flash-attn = on
-      cache-type-k = q8_0
-      cache-type-v = q8_0
-      split-mode = layer
-      tensor-split = ${QWEN4_REPARTO:-15,10}
-      ; La tabla n-gram no cabe en las tarjetas: se queda en RAM.
-      override-tensor = per_layer_token_embd=CPU
-      lazy-mode = on
-      batch-size = 2048
-      ubatch-size = 1024
-      cache-ram = 8192
-      jinja = true
-      reasoning = on
-      chat-template-kwargs = {"reasoning_effort":"low"}
-      ; Receta de la ficha del modelo, para quien no mande la suya.
-      temp = 1.0
-      top-p = 0.95
-      top-k = 20
-      min-p = 0.0
+    content: *modelos
 
 volumes:
   qwen4-cuda:
