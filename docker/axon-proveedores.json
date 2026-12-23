@@ -5,7 +5,16 @@
       "tipo": "openai",
       "url": "http://qwen4:8080/v1",
       "modelos": [
-        { "nombre": "qwen4", "capacidades": ["completion", "tools", "vision", "thinking"], "ctx": 65536 }
+        { "nombre": "qwen4", "capacidades": ["completion", "tools", "vision", "thinking"] }
+      ]
+    },
+    {
+      "id": "reranker",
+      "tipo": "openai",
+      "url": "http://reranker:8080/v1",
+      "gpu": false,
+      "modelos": [
+        { "nombre": "gpustack/bge-reranker-v2-m3-GGUF:Q4_K_M", "capacidades": ["rerank"] }
       ]
     }
   ]

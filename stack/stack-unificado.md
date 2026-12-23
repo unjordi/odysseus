@@ -139,8 +139,10 @@ el error crudo de Docker (`address already in use`) no dice ni qué lo ocupa ni 
 - **axon → Ollama:** `AXON_OLLAMA_URL=http://ollama:11434` (API nativa, sin sufijo).
 - **Odysseus → Ollama:** `OLLAMA_BASE_URL=http://ollama:11434/v1` (API OpenAI-compat — **el `/v1` importa**;
   son dos contratos distintos contra el mismo motor).
-- **axon → host** (FreeToken `:7090`, y el Ollama nativo si se corre sin el overlay):
-  `host.docker.internal:host-gateway`. Funciona porque **esos bindean `0.0.0.0`**.
+- **axon → modelos:** todos por `axon-spine` (socket en `/run/axon-term`). Spine alcanza a Qwen4 y al reranqueador por su
+  nombre de servicio (`docker/axon-proveedores.json`) y a vLLM en el host por `host.docker.internal`.
+- **axon → host** (el Ollama nativo si se corre sin el overlay): `host.docker.internal:host-gateway`. Funciona porque
+  **bindea `0.0.0.0`**.
 - **axon → broker de terminal:** **socket unix**,
   `AXON_TERM_BROKER_URL=unix:/run/axon-term/term-broker.sock` (el volumen se monta por DIRECTORIO, no por
   archivo). **No** va por `host.docker.internal:8799` — corregido el 2026-09-07: en Linux `host-gateway`
@@ -237,7 +239,7 @@ promedio", es *"¿cuánto puede tardar un arranque lento pero NORMAL?"*.
 | `tts` | **90 s** *(sin cambio)* | el **primer** boot descarga ~330 MB de pesos desde HuggingFace. Después el volumen `tts_models` los tiene y es lectura local. El contenedor vivo está `healthy` con esta misma cifra |
 | `axon` | **45 s** *(de 20)* | antes de `server.listen`, `buildSession` consulta capacidades por HTTP contra Ollama, abre la SQLite de Odysseus y lee cert+key. 20 s dejaba poco aire para eso más un arranque frío de Node. **No medido** |
 | `ollama` | **40 s** *(de 20)* | el nativo contesta `/api/tags` en **5 ms**, pero es un daemon caliente. El contenedor paga init del runtime CUDA sobre **dos** GPUs (`count: all`) y el primer recorrido de manifests de un store de 34 GB. **No medido en contenedor** |
-| `qwen4` | **180 s** | en frío lee 36 GB del disco; `/health` da 503 hasta tener el modelo listo |
+| `qwen4` | **30 s** | `/health` dice que el servidor atiende; el modelo se carga aparte (en frío lee 36 GB del disco) y puede estar descargado si vLLM tiene la GPU |
 | `chromadb` | **30 s** | **no medido** (no se reinició nada). Chroma arranca en segundos; 30 s es margen honesto para un cold start con el sqlite poblado |
 | `ntfy` | **10 s** | binario Go que sirve casi de inmediato, y no gatea a nadie |
 | `searxng` | **10 s** *(sin cambio)* | ya estaba tuneado para su fallo de boot (`retries: 20` a 5 s = 100 s de gracia). No se toca |
@@ -432,8 +434,7 @@ services:
 Criterio de aceptación de esa rebanada: `ft serve` en contenedor alcanza **el mismo tok/s** que el venv
 nativo (si no, es que no pudo pinnear y se está midiendo el fallback CPU).
 
-**Mientras tanto**: `AXON_FREETOKEN_URL=http://host.docker.internal:7090`. **Ausente es el caso normal** —
-axon lo detecta por `/v1/models` y degrada al carril Ollama sin ruido (`src/freetoken-capabilities.ts`).
+**Mientras tanto** axon no lo usa. Si se quiere, se declara como un proveedor más en `docker/axon-proveedores.json`.
 
 ## `odysseus-tts-1` deja de ser huérfano
 

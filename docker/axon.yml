@@ -32,6 +32,7 @@ services:
   # —y no solo en el host— porque el contenedor NO alcanza el `axon-reranker.service` del host, que bindea
   # 127.0.0.1:8090: sin este servicio, la memoria del main car cae al reranqueo GENERATIVO con qwen3:4b
   # sin fallar nada, solo ordenando peor (axon #95). `-ngl 0` ⇒ CPU: no compite por la VRAM con el cerebro.
+  # axon lo usa por spine: está declarado en docker/axon-proveedores.json con la capacidad `rerank`.
   # Gemelo del servicio del `docker-compose.yml` de axon; si uno cambia, el otro va en la misma tanda.
   reranker:
     image: ghcr.io/ggml-org/llama.cpp:server@sha256:01c2bc28d51291536df2ccebe5c6af1cdec9ea9b2bd98ac59556408caf96d3f8
@@ -85,7 +86,7 @@ services:
     # que no depende del sufijo de réplica ni del nombre del proyecto.)
     # Odysseus publica su puerto SOLO en 127.0.0.1 del host → host.docker.internal NO lo alcanza: la red
     # interna es la única vía, y estar en el mismo proyecto es lo que la da gratis.
-    # --model fija el cerebro local: el qwen4 de docker/qwen4.yml, que axon alcanza por AXON_PROVEEDORES.
+    # --model fija el cerebro local: el qwen4 de docker/qwen4.yml, que sirve axon-spine (docker/axon-proveedores.json).
     # Pinearlo aquí lo hace durable a un recreate del contenedor.
     command:
       - ./bin/axon
@@ -123,23 +124,9 @@ services:
       #   AXON_OLLAMA_URL=http://host.docker.internal:11434
       # por el .env — el extra_hosts de abajo ya deja esa vía abierta.
       - AXON_OLLAMA_URL=${AXON_OLLAMA_URL:-http://ollama:11434}
-      # Servidores de modelos propios (docker/axon-proveedores.json). Archivo aparte del ~/.axon/proveedores.json del
-      # host porque desde aquí se llega por el nombre del servicio y desde el host por loopback.
-      - AXON_PROVEEDORES=/config/axon-proveedores.json
-      # Este axon está instalado con spine (servicio axon-spine de abajo): los modelos locales van por él y, si no
-      # responde, axon lo dice en lugar de cargarlos por su cuenta. Sin esta línea axon trabaja suelto.
+      # Este axon está instalado con spine (servicio axon-spine de abajo): los modelos locales, el reranqueador y vLLM van
+      # por él y, si no responde, axon lo dice en lugar de cargarlos por su cuenta. Sin esta línea axon trabaja suelto.
       - AXON_SPINE_CLIENTE=1
-      # Reranqueo de la memoria por el cross-encoder en CPU del servicio de arriba. Vacío ⇒ axon degrada
-      # al reranqueo generativo (qwen3:4b) SIN avisar: por eso la URL se declara aquí y no se deja al .env.
-      - AXON_MEM_RERANK_URL=${AXON_MEM_RERANK_URL:-http://reranker:8080}
-      # FreeToken (motor MoE gpt-oss-120b, OpenAI-compat). Hoy vive NATIVO y BAJO DEMANDA (systemd user,
-      # `disabled`): AUSENTE ES EL CASO NORMAL, no un error — axon lo detecta por /v1/models y degrada al
-      # carril Ollama sin ruido (src/freetoken-capabilities.ts). host.docker.internal alcanza al host.
-      # Ver stack/stack-unificado.md § FreeToken para por qué NO está contenerizado todavía.
-      - AXON_FREETOKEN_URL=${AXON_FREETOKEN_URL:-http://host.docker.internal:7090}
-      # vLLM (video nativo) escucha en el host; su ciclo de vida lo maneja el agente de host de axon
-      # (socket en /run/axon-term) y la residencia de GPU la administra este axon serve.
-      - AXON_VLLM_HOST=${AXON_VLLM_HOST:-host.docker.internal}
       # Frontera (Anthropic). Opcional: sin key axon sigue en carril local. NUNCA horneada en la imagen.
       - ANTHROPIC_API_KEY=${ANTHROPIC_API_KEY:-}
       # Persistencia compartida con Odysseus: las sesiones que crea axon aparecen en la lista del SPA.
@@ -184,7 +171,6 @@ services:
       # `data/` de Odysseus (donde vive app.db). MISMA variable que usa el servicio odysseus para su
       # propio bind → una sola definición de la ruta, imposible que se desincronicen.
       - ${APP_DATA_DIR:-./data}:/odysseus-data
-      - ./docker/axon-proveedores.json:/config/axon-proveedores.json:ro
       # Cert wildcard *.pisa.mx del host, solo lectura. Mismas rutas que ya usa el despliegue vivo.
       - ${AXON_TLS_CERT:-${HOME}/.ssl/pisa.mx.fullchain.crt}:/certs/fullchain.crt:ro
       - ${AXON_TLS_KEY:-${HOME}/.ssl/pisa.mx.key}:/certs/privkey.key:ro
@@ -273,9 +259,8 @@ services:
     # ENV HOME. Era la doc que sostenía el bind muerto; se corrige aquí junto con el bind.)
     user: "${PUID:-1000}:${PGID:-1000}"
     extra_hosts:
-      # Para alcanzar lo que siga en el HOST: FreeToken bajo demanda (:7090) y —si se corre sin el overlay
-      # de ollama— el Ollama nativo (:11434). Ambos bindean `0.0.0.0`, que es lo que hace que esta vía
-      # funcione (FreeToken es la contraprueba que destapó el bug del broker).
+      # Para alcanzar el Ollama nativo (:11434) si se corre sin el overlay de ollama: bindea `0.0.0.0`, que es lo
+      # que hace que esta vía funcione.
       # ⚠️ El broker de la terminal YA NO va por aquí: bindea loopback y en Linux `host-gateway` resuelve a
       # la IP del host en docker0 (172.17.0.1), no a loopback ⇒ nunca fue alcanzable. Va por socket unix
       # (ver AXON_TERM_BROKER_URL y el volumen /run/axon-term de arriba).
@@ -325,8 +310,13 @@ services:
     environment:
       - HOME=/home/node
       - AXON_OLLAMA_URL=${AXON_OLLAMA_URL:-http://ollama:11434}
+      # vLLM escucha en el host; su ciclo de vida lo maneja el agente de host de axon (socket en /run/axon-term).
       - AXON_VLLM_HOST=${AXON_VLLM_HOST:-host.docker.internal}
+      # Los servidores de modelos del stack (Qwen4 y el reranqueador), por su nombre de servicio. El
+      # ~/.axon/proveedores.json del host es para el axon que corre sin spine: sus URL son de loopback.
+      - AXON_PROVEEDORES=/config/axon-proveedores.json
     volumes:
+      - ./docker/axon-proveedores.json:/config/axon-proveedores.json:ro
       - ${AXON_TERM_SOCKET_DIR:-${XDG_RUNTIME_DIR:-/run/user/1000}/axon}:/run/axon-term
       # El estado de axon (runs, hilo, config) spine solo lo lee; escribe únicamente en su carpeta. Es el espejo del `:ro`
       # con que axon monta la de spine.
