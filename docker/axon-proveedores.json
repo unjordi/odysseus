@@ -5,7 +5,7 @@
       "tipo": "openai",
       "url": "http://qwen4:8080/v1",
       "modelos": [
-        { "nombre": "qwen4", "capacidades": ["completion", "tools", "vision", "thinking"], "ctx": 65536 }
+        { "nombre": "qwen4", "capacidades": ["completion", "tools", "vision", "thinking"] }
       ]
     },
     {
